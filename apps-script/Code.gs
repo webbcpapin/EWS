@@ -104,6 +104,9 @@ const CANONICAL_HEADERS = [
 
 function doGet(e) {
   try {
+    if (PropertiesService.getScriptProperties().getProperty("ARCHIVE_ONLY") === "true") {
+      return jsonResponse({ ok: false, error: "Gunakan POST arsip dengan autentikasi." });
+    }
     const params = (e && e.parameter) || {};
     const rows = getArticles(params);
     return jsonResponse({ ok: true, count: rows.length, data: rows });
@@ -114,9 +117,16 @@ function doGet(e) {
 
 function doPost(e) {
   try {
-    requireWriteToken(e);
     const body = parseBody(e);
     const action = String(body.action || "appendArticle");
+
+    if (action.startsWith("archive")) {
+      const expected = PropertiesService.getScriptProperties().getProperty("ARCHIVE_API_KEY");
+      if (!expected || body.apiKey !== expected) throw new Error("Akses arsip tidak valid.");
+      return jsonResponse({ ok: true, data: archiveApi(body) });
+    }
+    if (PropertiesService.getScriptProperties().getProperty("ARCHIVE_ONLY") === "true") throw new Error("Deployment khusus arsip.");
+    requireWriteToken(e);
 
     if (action === "appendArticle") {
       const article = appendArticle(body.article || body);
@@ -149,8 +159,7 @@ function getArticles(params) {
   const headers = values[0].map(normalizeHeader);
   const rows = values.slice(1)
     .filter((row) => row.some((cell) => String(cell || "").trim()))
-    .map((row, index) => normalizeRow(row, headers, index))
-    .filter((row) => isRelevantToBcPangkalpinang([row.isi_berita, row.judul_berita, row.link_artikel, row.nama_media].join(" ")));
+    .map((row, index) => normalizeRow(row, headers, index));
 
   return rows
     .filter((row) => !params.year || Number(row.tahun) === Number(params.year))
@@ -170,36 +179,26 @@ function appendArticle(input) {
   const now = new Date();
   const scrapingDate = normalizeDate(input.tanggal_scraping || input.scraped_at || input.created_at || now);
   const link = String(input.link || input.link_artikel || input.link_berita || input.url || "").trim();
-  const searchable = [input.judul || input.judul_berita, input.isi || input.isi_berita, link, input.media || input.nama_media].join(" ");
+  const decision = decideRelevance(String(input.judul || input.judul_berita || ""), String(input.isi || input.isi_berita || ""));
 
-  if (!isRelevantToBcPangkalpinang(searchable)) {
-    throw new Error("Artikel ditolak karena tidak terkait Bea Cukai Pangkalpinang/Bangka Belitung.");
+  if (!decision.score) {
+    throw new Error(decision.reason);
   }
 
-  const publishedDate = resolvePublishedDate({
-    tanggal: input.tanggal,
-    tanggal_iso: input.tanggal_iso || input.tanggal_terbit || input.published_at || input.publishedAt,
-    text: [input.tanggal_text, input.published_text, input.judul || input.judul_berita, input.isi || input.isi_berita].join(" "),
-    link,
-    fetchFromUrl: true,
-  });
-
-  if (!publishedDate) {
-    throw new Error("Tanggal terbit tidak ditemukan. Kirim tanggal published dari scraper, atau pastikan halaman artikel punya metadata tanggal.");
-  }
+  const publishedDate = normalizeDate(input.tanggal_iso || input.tanggal_terbit || input.published_at || input.publishedAt || input.tanggal);
 
   const row = {
     id: input.id || Utilities.getUuid(),
     no: input.no || sheet.getLastRow(),
-    tanggal: publishedDate.display,
-    tanggal_iso: publishedDate.iso,
-    tanggal_scraping: scrapingDate ? scrapingDate.iso : formatDateInfo(now).iso,
-    tahun: publishedDate.year,
-    bulan: publishedDate.monthName,
+    tanggal: publishedDate ? publishedDate.display : "",
+    tanggal_iso: publishedDate ? publishedDate.iso : "",
+    tanggal_scraping: input.tanggal_scraping || (scrapingDate ? scrapingDate.iso : formatDateInfo(now).iso),
+    tahun: publishedDate ? publishedDate.year : "",
+    bulan: publishedDate ? publishedDate.monthName : "",
     sumber: input.sumber || input.sumber_konten || "media lokal",
     kategori: input.kategori || input.kategori_berita || "Lainnya",
     media: input.media || input.nama_media || mediaFromUrl(link),
-    wartawan: input.wartawan || input.nama_wartawan || input.sender || "Tim Redaksi",
+    wartawan: input.wartawan || input.nama_wartawan || "Tidak tersedia",
     judul: input.judul || input.judul_berita || titleFromUrl(link),
     isi: input.isi || input.isi_berita || input.judul || input.judul_berita || titleFromUrl(link),
     tone: input.tone || "netral",
@@ -213,8 +212,31 @@ function appendArticle(input) {
     updated_at: now.toISOString(),
   };
 
-  sheet.appendRow(CANONICAL_HEADERS.map((header) => row[header] || ""));
-  return normalizeRow(CANONICAL_HEADERS.map((header) => row[header] || ""), CANONICAL_HEADERS, sheet.getLastRow() - 2);
+  const metadata = ["alasan_relevansi", "skor_relevansi", "published_at_exact"];
+  const headers = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0];
+  for (const header of [...CANONICAL_HEADERS, ...metadata]) {
+    const aliases = HEADER_ALIASES[articleColumnKey(header)] || [header];
+    if (!aliases.some((alias) => headers.some((existing) => normalizeHeader(existing) === normalizeHeader(alias)))) headers.push(header);
+  }
+  if (headers.length > sheet.getMaxColumns()) sheet.insertColumnsAfter(sheet.getMaxColumns(), headers.length - sheet.getMaxColumns());
+  if (headers.length > sheet.getLastColumn()) sheet.getRange(1, 1, 1, headers.length).setValues([headers]);
+  const values = headers.map(() => "");
+  const map = headerMap(headers);
+  Object.assign(row, { alasan_relevansi: decision.reason, skor_relevansi: decision.score, published_at_exact: input.published_at_exact || "" });
+  for (const [header, value] of Object.entries(row)) {
+    setCell(values, map, articleColumnKey(header), safeSheetText(value));
+  }
+  sheet.appendRow(values);
+  return normalizeRow(values, headers, sheet.getLastRow() - 2);
+}
+
+function articleColumnKey(header) {
+  return ({ tanggal_iso: "tanggalIso", tanggal_scraping: "tanggalScraping", link_pdf: "linkPdf",
+    source_upload: "sourceUpload", created_at: "createdAt", updated_at: "updatedAt" })[header] || header;
+}
+
+function safeSheetText(value) {
+  return typeof value === "string" && /^\s*[=+@-]/.test(value) ? "'" + value : value;
 }
 
 function repairPublishedDates(limit) {
@@ -409,13 +431,15 @@ function normalizeRow(row, headers, index) {
     id: String(pick(raw, "id") || `sheet_${index + 1}`),
     no_sumber: Number(pick(raw, "no") || index + 1),
     tanggal_terbit: date ? date.iso : "",
-    tanggal_scraping: scrapingDate ? scrapingDate.iso : "",
+    tanggal_scraping: pick(raw, "tanggalScraping") ? toIsoString(pick(raw, "tanggalScraping")) : (scrapingDate ? scrapingDate.iso : ""),
+    published_at_exact: raw.publishedatexact || "",
+    alasan_relevansi: raw.alasanrelevansi || "",
     bulan: String(pick(raw, "bulan") || (date ? date.monthName : "")),
     tahun: Number(pick(raw, "tahun") || (date ? date.year : "")),
     sumber: String(pick(raw, "sumber") || "media lokal"),
     kategori: String(pick(raw, "kategori") || "Lainnya"),
     nama_media: String(pick(raw, "media") || mediaFromUrl(link)),
-    nama_wartawan: String(pick(raw, "wartawan") || pick(raw, "sender") || "Tim Redaksi"),
+    nama_wartawan: String(pick(raw, "wartawan") || "Tidak tersedia"),
     judul_berita: title,
     isi_berita: String(pick(raw, "isi") || title),
     tone: String(pick(raw, "tone") || "netral"),
@@ -507,14 +531,6 @@ function toIsoString(value) {
   return isNaN(date.getTime()) ? new Date().toISOString() : date.toISOString();
 }
 
-function isRelevantToBcPangkalpinang(text) {
-  const lower = String(text || "").toLowerCase();
-  const officeHints = ["bea cukai pangkalpinang", "bc pangkalpinang", "beacukai pangkalpinang", "bea cukai papin", "kppbc pangkalpinang", "bea cukai bangka", "bea cukai babel"];
-  const issueHints = ["bea cukai", "beacukai", "cukai", "kepabeanan", "pabean", "rokok ilegal", "rokok polos", "pita cukai", "penyelundupan", "penindakan", "barang kiriman", "ekspor", "impor", "timah"];
-  const locationHints = ["pangkalpinang", "pangkal pinang", "bangka", "babel", "pangkalbalam", "muntok", "belinyu", "sungailiat", "toboali", "koba"];
-  return officeHints.some((hint) => lower.includes(hint)) || (issueHints.some((hint) => lower.includes(hint)) && locationHints.some((hint) => lower.includes(hint)));
-}
-
 function stripTags(html) {
   return String(html || "").replace(/<script[\s\S]*?<\/script>/gi, " ").replace(/<style[\s\S]*?<\/style>/gi, " ").replace(/<[^>]+>/g, " ");
 }
@@ -534,9 +550,9 @@ function parseBody(e) {
 
 function requireWriteToken(e) {
   const expected = PropertiesService.getScriptProperties().getProperty("API_KEY");
-  if (!expected) return;
+  if (!expected) throw new Error("Operasi tulis belum dikonfigurasi.");
   const body = parseBody(e);
-  const provided = body.apiKey || ((e.parameter || {}).apiKey);
+  const provided = body.apiKey;
   if (provided !== expected) throw new Error("API key tidak valid untuk operasi tulis.");
 }
 

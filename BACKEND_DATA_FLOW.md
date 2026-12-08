@@ -1,5 +1,16 @@
 # Backend Google Sheet EWS
 
+## Pengumpulan RSS V2
+
+Tambahkan `Code.gs`, `Relevance.gs`, dan `Ingestion.gs` ke proyek Apps Script yang sama. Atur `SHEET_ID`, lalu jalankan `collectNews` pada Sheet uji. Periksa tab Berita dan log Executions sebelum menjalankan `installNewsScheduler` dengan akun pemilik trigger dan membuat versi deployment web app baru.
+
+- `NEWS_INTERVAL_HOURS` default 1. Pilihan 1, 2, 4, 6, 8, atau 12 jam. Jalankan ulang installer setelah mengubah interval.
+- `NEWS_FEEDS` opsional, berupa JSON array maksimal 10 objek `{"name":"Nama media","url":"https://media.example/feed/"}`. Gunakan URL akhir RSS/Atom publik yang diizinkan penerbit. Bila kosong, konfigurasi default menggunakan Google News RSS.
+- Setiap eksekusi memeriksa ulang 48 jam terakhir dan menulis maksimal 100 artikel. Entri tanpa tanggal tetap dapat ditinjau dengan kolom tanggal terbit kosong. Tautan agregator disimpan sebagaimana diberikan feed.
+- Deduplikasi memakai URL tanpa parameter pelacakan dan judul ternormalisasi per penerbit. Log Executions memuat keputusan penolakan dan kegagalan per sumber.
+- `API_KEY` wajib untuk POST lama, dikirim melalui body oleh pemanggil tepercaya. Endpoint GET publik hanya untuk artikel publik. Catatan kerja dan riwayat dari UI saat ini berada di browser petugas.
+- `UrlFetchApp` mengendalikan timeout per request. Kolektor membatasi anggaran antar-request dan mencoba ulang sekali untuk kegagalan jaringan atau HTTP 5xx.
+
 Aplikasi membaca satu tab utama bernama `Berita`. Workbook Excel lama boleh tetap dipakai sebagai arsip per tahun, tetapi backend aplikasi lebih stabil jika data digabung dan dinormalisasi ke satu tabel.
 
 Kolom minimum tab `Berita`:

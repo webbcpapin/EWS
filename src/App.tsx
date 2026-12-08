@@ -7,6 +7,7 @@ import Alert from "@/pages/Alert";
 import Aktivitas from "@/pages/Aktivitas";
 import Laporan from "@/pages/Laporan";
 import Pengaturan from "@/pages/Pengaturan";
+import ArsipMedia from "@/pages/ArsipMedia";
 
 export default function App() {
   return (
@@ -16,6 +17,7 @@ export default function App() {
         <Route path="/berita" element={<Berita />} />
         <Route path="/berita/:articleId" element={<Berita />} />
         <Route path="/analisis" element={<Analisis />} />
+        <Route path="/arsip-media" element={<ArsipMedia />} />
         <Route path="/alert" element={<Alert />} />
         <Route path="/aktivitas" element={<Aktivitas />} />
         <Route path="/laporan" element={<Laporan />} />

@@ -2,6 +2,7 @@ import { useMemo } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Progress } from "@/components/ui/progress";
 import { useArticles } from "@/hooks/useArticles";
+import { Link } from "react-router";
 
 import {
   TrendingUp,
@@ -25,14 +26,14 @@ export default function Analisis() {
       // By Kategori
       if (!byKategori[a.kategoriBerita]) byKategori[a.kategoriBerita] = { count: 0, positif: 0, negatif: 0, netral: 0 };
       byKategori[a.kategoriBerita].count++;
-      byKategori[a.kategoriBerita][a.tone.toLowerCase() as "positif" | "negatif" | "netral"]++;
+      if (a.tone !== "Belum ditentukan") byKategori[a.kategoriBerita][a.tone.toLowerCase() as "positif" | "negatif" | "netral"]++;
 
       // By Media
       byMedia[a.namaMedia] = (byMedia[a.namaMedia] || 0) + 1;
 
       // By Bulan
       if (!byBulan[a.bulan]) byBulan[a.bulan] = { positif: 0, negatif: 0, netral: 0 };
-      byBulan[a.bulan][a.tone.toLowerCase() as "positif" | "negatif" | "netral"]++;
+      if (a.tone !== "Belum ditentukan") byBulan[a.bulan][a.tone.toLowerCase() as "positif" | "negatif" | "netral"]++;
     });
 
     // Build trend array in chronological order
@@ -48,7 +49,7 @@ export default function Analisis() {
     const negatif = articles.filter((a) => a.tone === "Negatif").length;
     const netral = articles.filter((a) => a.tone === "Netral").length;
 
-    const avgRelevansi = articles.reduce((s, a) => s + a.skorRelevansi, 0) / total;
+    const avgRelevansi = total ? articles.reduce((s, a) => s + a.skorRelevansi, 0) / total : 0;
 
     return { byKategori, byMedia, toneTrend, total, positif, negatif, netral, avgRelevansi };
   }, [articles]);
@@ -59,6 +60,33 @@ export default function Analisis() {
   );
 
   const maxMedia = topMedia[0]?.[1] || 1;
+  const { directory, clusters } = useMemo(() => {
+    const sources = new Map<string, { name: string; count: number }>();
+    const groups = new Map<string, typeof articles>();
+    for (const article of articles) {
+      let domain = "";
+      try { domain = new URL(article.linkArtikel).hostname.replace(/^www\./, ""); }
+      catch { /* Records without a public link have no domain. */ }
+      if (domain) {
+        const source = sources.get(domain);
+        if (source) source.count++;
+        else sources.set(domain, { name: article.namaMedia || domain, count: 1 });
+      }
+      if (!article.tanggalTerbit || article.skorRelevansi < 60) continue;
+      const title = article.judulBerita.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+      if (!title) continue;
+      const key = article.tanggalTerbit + ":" + title;
+      const group = groups.get(key) || [];
+      group.push(article);
+      groups.set(key, group);
+    }
+    return {
+      directory: [...sources].sort(([, a], [, b]) => b.count - a.count),
+      clusters: [...groups.entries()].map(([key, group]) => ({
+        key, group, count: new Set(group.map((article) => article.namaMedia.trim().toLowerCase()).filter(Boolean)).size,
+      })).filter((cluster) => cluster.count > 1).sort((a, b) => b.count - a.count),
+    };
+  }, [articles]);
 
   return (
     <div className="space-y-6">
@@ -210,6 +238,31 @@ export default function Analisis() {
           </CardContent>
         </Card>
       </div>
+
+      <section className="space-y-3">
+        <h2 className="text-base font-semibold">Klaster Isu</h2>
+        {clusters.length ? <ul className="divide-y border-y">
+          {clusters.map(({ key, group, count }) => <li key={key} className="py-3">
+            <p className="text-sm font-medium">{group[0].judulBerita}</p>
+            <p className="text-xs text-slate-600">{count} media · {group[0].tanggalTerbit}</p>
+            <ul className="flex flex-wrap gap-x-4 gap-y-1 pt-1 text-xs">
+              {group.map((article) => <li key={article.id}><Link className="text-blue-700 underline" to={`/berita/${encodeURIComponent(article.id)}`}>{article.namaMedia}</Link></li>)}
+            </ul>
+          </li>)}
+        </ul> : <p className="text-sm text-slate-500">Belum ada judul sama pada tanggal yang sama dari beberapa media.</p>}
+      </section>
+      <section className="space-y-3">
+        <h2 className="text-base font-semibold">Direktori Media</h2>
+        <div className="overflow-x-auto">
+          <table className="w-full text-left text-sm">
+            <thead className="border-b"><tr><th className="p-2">Media</th><th className="p-2">Domain</th><th className="p-2 text-right">Berita</th></tr></thead>
+            <tbody className="divide-y">
+              {directory.map(([domain, entry]) => <tr key={domain}><td className="p-2">{entry.name}</td><td className="p-2 break-all">{domain}</td><td className="p-2 text-right">{entry.count}</td></tr>)}
+            </tbody>
+          </table>
+          {!directory.length && <p className="py-2 text-sm text-slate-500">Belum ada sumber dengan tautan publik.</p>}
+        </div>
+      </section>
 
       {/* Tone Trend by Month */}
       <Card className="border border-slate-200 shadow-sm">
