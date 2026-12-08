@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { demoArticles } from "@/data/demoData";
 import { calculateRelevance, determineCategory, determineIssueType, getRiskLevel } from "@/lib/relevanceFilter";
 import type { ChatLinkCandidate } from "@/lib/chatImport";
@@ -7,6 +7,7 @@ import type { FollowUpStatus, NewsArticle, SourceType, ValidationStatus } from "
 
 const EWS_BACKEND_URL = "https://script.google.com/macros/s/AKfycbyBpLbfBrEjHPZMNjRXvzRNXJdbKkt869Q67XBp0sVxRAEHuGfLwHfBslKziVC5jCipww/exec";
 const MANUAL_ARTICLES_KEY = "ews_manual_articles_v1";
+const ARTICLE_UPDATES_KEY = "ews_article_updates_v1";
 const MAX_CHAT_IMPORT_ARTICLES = 1000;
 
 type BackendRow = Record<string, unknown>;
@@ -46,7 +47,7 @@ function normalizeTone(value: unknown): NewsArticle["tone"] {
   const tone = String(value || "").trim().toLowerCase();
   if (tone.includes("neg")) return "Negatif";
   if (tone.includes("pos")) return "Positif";
-  return "Netral";
+  return tone.includes("net") ? "Netral" : "Belum ditentukan";
 }
 
 function normalizeSource(value: unknown): SourceType {
@@ -56,7 +57,9 @@ function normalizeSource(value: unknown): SourceType {
 
 function normalizeValidationStatus(value: unknown): ValidationStatus {
   const status = String(value || "").trim().toLowerCase();
-  if (status.includes("selesai") || status.includes("tindak")) return "Selesai";
+  if (status === "selesai") return "Selesai";
+  if (status === "tidak relevan") return "Tidak Relevan";
+  if (status === "duplikat") return "Duplikat";
   if (status.includes("review")) return "Perlu Review";
   if (status.includes("valid")) return "Valid";
   return "Baru";
@@ -64,7 +67,8 @@ function normalizeValidationStatus(value: unknown): ValidationStatus {
 
 function normalizeFollowUpStatus(value: unknown): FollowUpStatus {
   const status = String(value || "").trim().toLowerCase();
-  if (status.includes("selesai") || status.includes("tindak")) return "Selesai";
+  if (status === "selesai") return "Selesai";
+  if (status === "publikasi balasan") return "Publikasi Balasan";
   if (status.includes("koordinasi")) return "Koordinasi Internal";
   if (status.includes("klarifikasi")) return "Klarifikasi";
   if (status.includes("monitor")) return "Monitoring";
@@ -141,8 +145,13 @@ function sortNewestFirst(list: NewsArticle[]) {
 
 function normalizeUrl(url: string) {
   const trimmed = url.trim();
-  const parsed = new URL(trimmed.startsWith("http") ? trimmed : `https://${trimmed}`);
+  const parsed = new URL(/^[a-z][a-z\d+.-]*:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`);
+  if (!["http:", "https:"].includes(parsed.protocol) || parsed.username || parsed.password) throw new Error("URL tidak valid");
   parsed.hash = "";
+  for (const key of [...parsed.searchParams.keys()]) {
+    if (/^(utm_|fbclid$|gclid$)/i.test(key)) parsed.searchParams.delete(key);
+  }
+  parsed.searchParams.sort();
   return parsed.toString();
 }
 
@@ -201,66 +210,6 @@ function inferSourceType(domain: string): SourceType {
   return localHints.some((hint) => lower.includes(hint)) ? "media lokal" : "media nasional";
 }
 
-function isBcPangkalpinangContext(text: string) {
-  const lower = text.toLowerCase();
-  const officeHints = [
-    "bea cukai pangkalpinang",
-    "bc pangkalpinang",
-    "beacukai pangkalpinang",
-    "bea cukai papin",
-    "beacukaipapin",
-    "kppbc pangkalpinang",
-    "kppbc tmp c pangkalpinang",
-    "bea cukai bangka",
-    "bea cukai babel",
-  ];
-  const issueHints = [
-    "bea cukai",
-    "beacukai",
-    "cukai",
-    "kepabeanan",
-    "pabean",
-    "rokok ilegal",
-    "rokok tanpa pita cukai",
-    "rokok polos",
-    "pita cukai",
-    "penyelundupan",
-    "penindakan",
-    "barang kiriman",
-    "ekspor",
-    "impor",
-    "timah",
-  ];
-  const locationHints = [
-    "pangkalpinang",
-    "pangkal pinang",
-    "bangka",
-    "babel",
-    "pangkalbalam",
-    "muntok",
-    "belinyu",
-    "sungailiat",
-    "toboali",
-    "koba",
-  ];
-
-  const directOffice = officeHints.some((hint) => lower.includes(hint));
-  const hasIssue = issueHints.some((hint) => lower.includes(hint));
-  const hasLocation = locationHints.some((hint) => lower.includes(hint));
-  return directOffice || (hasIssue && hasLocation);
-}
-
-function shouldImportFromChat(article: NewsArticle, rawText = "") {
-  const searchable = [
-    article.judulBerita,
-    article.isiBerita,
-    article.namaMedia,
-    article.namaWartawan,
-    article.linkArtikel,
-    rawText,
-  ].join(" ");
-  return isBcPangkalpinangContext(searchable) && article.statusRelevansi !== "Tidak Relevan";
-}
 
 function normalizeKey(key: string) {
   return key.toLowerCase().replace(/[^a-z0-9]/g, "");
@@ -286,7 +235,7 @@ function mapBackendRow(row: BackendRow, index: number): NewsArticle {
   const content = rawContent || rawTitle || fallbackTitle || link || title;
   const tone = normalizeTone(pick(row, ["tone", "sentimen", "sentiment"]));
   const relevance = calculateRelevance(title, content);
-  const riskLevel = getRiskLevel(tone, relevance.score, relevance.sensitiveMatches) as NewsArticle["levelRisiko"];
+  const riskLevel = getRiskLevel(tone, relevance.score, relevance.sensitiveMatches, `${title} ${content}`);
   const validationStatus = normalizeValidationStatus(pick(row, ["status_validasi", "status validasi", "validation_status", "status"]));
   const publishedDate = toDate(pick(row, ["tanggal_terbit", "tanggal terbit", "tanggal", "date", "published_at"]), false);
   const now = new Date().toISOString();
@@ -294,20 +243,22 @@ function mapBackendRow(row: BackendRow, index: number): NewsArticle {
   return {
     id: String(pick(row, ["id", "id_berita", "id berita"]) || `sheet_${index + 1}`),
     idBerita: Number(pick(row, ["no_sumber", "no sumber", "nomor", "no"]) || index + 1),
-    tanggalScraping: now,
+    tanggalScraping: String(pick(row, ["tanggal_scraping", "scraped_at"])),
+    waktuTerbit: String(pick(row, ["published_at_exact"])),
     tanggalTerbit: publishedDate ? publishedDate.toISOString().slice(0, 10) : "",
     bulan: String(pick(row, ["bulan", "month"]) || (publishedDate ? monthName(publishedDate) : "")).trim(),
     tahun: Number(pick(row, ["tahun", "year"]) || (publishedDate ? publishedDate.getFullYear() : 0)),
     sumberKonten: normalizeSource(pick(row, ["sumber", "source", "sumber_konten", "sumber konten"])),
     kategoriBerita: (String(pick(row, ["kategori", "kategori_berita", "kategori berita", "category"]) || "Lainnya").trim() || "Lainnya") as NewsArticle["kategoriBerita"],
     namaMedia: String(pick(row, ["media", "nama_media", "nama media", "publisher"]) || "").trim(),
-    namaWartawan: String(pick(row, ["wartawan", "nama_wartawan", "nama wartawan", "author"]) || "Tim Redaksi").trim() || "Tim Redaksi",
+    namaWartawan: String(pick(row, ["wartawan", "nama_wartawan", "nama wartawan", "author"])).trim() || "Tidak tersedia",
     judulBerita: title,
     isiBerita: content,
     tone,
     linkArtikel: link,
     linkPdfArsip: String(pick(row, ["link_pdf", "link pdf", "pdf", "arsip_pdf", "arsip pdf"]) || "").trim(),
     skorRelevansi: relevance.score,
+    alasanRelevansi: String(pick(row, ["alasan_relevansi"])) || relevance.matchedRules[0],
     statusRelevansi: relevance.status,
     levelRisiko: riskLevel,
     jenisIsu: determineIssueType(title, content),
@@ -330,31 +281,30 @@ function createManualArticle(input: ManualArticleInput, index: number): NewsArti
   const link = normalizeUrl(input.link);
   const domain = domainFromUrl(link);
   const title = (input.title || titleFromUrl(link)).trim() || link;
-  const content = [title, input.note, input.sender, input.sourceLabel, link].filter(Boolean).join(" ");
-  const tone = inferTone(content);
+  const content = input.note || "";
+  const tone = content ? inferTone(content) : "Belum ditentukan";
   const relevance = calculateRelevance(title, content);
-  const riskLevel = getRiskLevel(tone, relevance.score, relevance.sensitiveMatches) as NewsArticle["levelRisiko"];
-  const receivedDate = input.receivedAt ? new Date(input.receivedAt) : new Date();
-  const safeDate = Number.isNaN(receivedDate.getTime()) ? new Date() : receivedDate;
+  const riskLevel = getRiskLevel(tone, relevance.score, relevance.sensitiveMatches, `${title} ${content}`);
   const now = new Date().toISOString();
 
   return {
     id: `manual_${hashText(link)}`,
     idBerita: index + 1,
     tanggalScraping: now,
-    tanggalTerbit: safeDate.toISOString().slice(0, 10),
-    bulan: monthName(safeDate),
-    tahun: safeDate.getFullYear(),
+    tanggalTerbit: "",
+    bulan: "",
+    tahun: 0,
     sumberKonten: inferSourceType(domain),
     kategoriBerita: determineCategory(title, content) as NewsArticle["kategoriBerita"],
     namaMedia: domain,
-    namaWartawan: input.sender || input.sourceLabel || "Input Manual",
+    namaWartawan: "Tidak tersedia",
     judulBerita: title,
     isiBerita: input.note?.trim() || "Link berita dari input manual / export chat WhatsApp.",
     tone,
     linkArtikel: link,
     linkPdfArsip: "",
     skorRelevansi: relevance.score,
+    alasanRelevansi: relevance.matchedRules[0],
     statusRelevansi: relevance.status,
     levelRisiko: riskLevel,
     jenisIsu: determineIssueType(title, content),
@@ -390,13 +340,20 @@ function saveManualArticles(articles: NewsArticle[]) {
 
 export function ArticlesProvider({ children }: { children: React.ReactNode }) {
   const [remoteArticles, setRemoteArticles] = useState<NewsArticle[]>(demoArticles);
-  const [manualArticles, setManualArticles] = useState<NewsArticle[]>([]);
+  const [manualArticles, setManualArticles] = useState<NewsArticle[]>(loadManualArticles);
+  const manualRef = useRef(manualArticles);
+  const [updates, setUpdates] = useState<Record<string, Partial<NewsArticle>>>(() => {
+    try { return JSON.parse(localStorage.getItem(ARTICLE_UPDATES_KEY) || "{}") || {}; }
+    catch { return {}; }
+  });
   const [source, setSource] = useState<ArticlesContextValue["source"]>("local");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    setManualArticles(loadManualArticles());
+  const commitManual = useCallback((next: NewsArticle[]) => {
+    saveManualArticles(next);
+    manualRef.current = next;
+    setManualArticles(next);
   }, []);
 
   const refresh = useCallback(async () => {
@@ -407,7 +364,6 @@ export function ArticlesProvider({ children }: { children: React.ReactNode }) {
       const payload = (await response.json()) as BackendResponse;
       if (!payload.ok) throw new Error(payload.error || "Backend Google Sheet belum siap");
       const rows = Array.isArray(payload.data) ? payload.data : [];
-      if (rows.length === 0) throw new Error("Sheet Berita masih kosong");
       setRemoteArticles(rows.map(mapBackendRow));
       setSource("google-sheet");
       setError(null);
@@ -421,40 +377,38 @@ export function ArticlesProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const updateArticle = useCallback((id: string, patch: Partial<NewsArticle>) => {
-    const update = (current: NewsArticle[]) =>
-      current.map((article) =>
-        article.id === id ? { ...article, ...patch, updatedAt: new Date().toISOString() } : article
-      );
-
-    setRemoteArticles(update);
-    setManualArticles((current) => {
-      const updated = update(current);
-      saveManualArticles(updated);
-      return updated;
-    });
-  }, []);
+    const current = manualRef.current.find((article) => article.id === id)
+      || { ...remoteArticles.find((article) => article.id === id), ...updates[id] };
+    const changes = (Object.keys(patch) as (keyof NewsArticle)[]).filter((key) => current[key] !== patch[key]);
+    if (!changes.length) return;
+    const updatedAt = new Date().toISOString();
+    const change = { ...patch, updatedAt, riwayat: [...(current.riwayat || []), { waktu: updatedAt, perubahan: changes }] };
+    if (manualRef.current.some((article) => article.id === id)) {
+      commitManual(manualRef.current.map((article) => article.id === id ? { ...article, ...change } : article));
+      return;
+    }
+    const next = { ...updates, [id]: { ...updates[id], ...change } };
+    localStorage.setItem(ARTICLE_UPDATES_KEY, JSON.stringify(next));
+    setUpdates(next);
+  }, [commitManual, remoteArticles, updates]);
 
   const addManualArticle = useCallback((input: ManualArticleInput) => {
-    const article = createManualArticle(input, manualArticles.length);
-    const duplicate = manualArticles.some((item) => item.linkArtikel.toLowerCase() === article.linkArtikel.toLowerCase());
+    const article = createManualArticle(input, manualRef.current.length);
+    const duplicate = [...manualRef.current, ...remoteArticles].some((item) => item.linkArtikel === article.linkArtikel);
 
     if (!duplicate) {
-      setManualArticles((current) => {
-        const updated = [article, ...current];
-        saveManualArticles(updated);
-        return updated;
-      });
+      commitManual([article, ...manualRef.current]);
     }
 
     return { article, duplicate };
-  }, [manualArticles]);
+  }, [commitManual, remoteArticles]);
 
   const importManualCandidates = useCallback((candidates: ChatLinkCandidate[], sourceLabel?: string) => {
     let added = 0;
     let skipped = 0;
 
-    setManualArticles((current) => {
-      const seen = new Set(current.map((article) => article.linkArtikel.toLowerCase()));
+      const current = manualRef.current;
+      const seen = new Set([...current, ...remoteArticles].map((article) => article.linkArtikel));
       const imported: NewsArticle[] = [];
 
       candidates.forEach((candidate, index) => {
@@ -474,8 +428,8 @@ export function ArticlesProvider({ children }: { children: React.ReactNode }) {
             },
             current.length + index
           );
-          const key = article.linkArtikel.toLowerCase();
-          if (seen.has(key) || !shouldImportFromChat(article, candidate.rawMessage)) {
+          const key = article.linkArtikel;
+          if (seen.has(key) || article.statusRelevansi === "Tidak Relevan") {
             skipped += 1;
             return;
           }
@@ -488,12 +442,10 @@ export function ArticlesProvider({ children }: { children: React.ReactNode }) {
       });
 
       const updated = sortNewestFirst([...imported, ...current]);
-      saveManualArticles(updated);
-      return updated;
-    });
+      if (added) commitManual(updated);
 
     return { added, skipped };
-  }, []);
+  }, [commitManual, remoteArticles]);
 
   const importManualLinks = useCallback((links: string[], sourceLabel?: string) => {
     const candidates = links.map((link) => ({
@@ -506,15 +458,14 @@ export function ArticlesProvider({ children }: { children: React.ReactNode }) {
   }, [importManualCandidates]);
 
   const clearManualArticles = useCallback(() => {
-    setManualArticles([]);
-    saveManualArticles([]);
-  }, []);
+    commitManual([]);
+  }, [commitManual]);
 
   useEffect(() => {
     void refresh();
   }, [refresh]);
 
-  const articles = useMemo(() => sortNewestFirst([...manualArticles, ...remoteArticles]), [manualArticles, remoteArticles]);
+  const articles = useMemo(() => sortNewestFirst([...manualArticles, ...remoteArticles.map((article) => ({ ...article, ...updates[article.id] }))]), [manualArticles, remoteArticles, updates]);
 
   const value = useMemo(
     () => ({

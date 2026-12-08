@@ -5,8 +5,6 @@ import {
   AlertTriangle,
   ShieldCheck,
   Eye,
-  TrendingUp,
-  TrendingDown,
   ArrowRight,
   Calendar,
   Clock,
@@ -64,8 +62,6 @@ export default function Home() {
       lightColor: "bg-blue-50",
       textColor: "text-blue-600",
       desc: "Semua berita ter-scraping",
-      trend: "+12%",
-      trendUp: true,
     },
     {
       title: "Relevan",
@@ -75,8 +71,6 @@ export default function Home() {
       lightColor: "bg-emerald-50",
       textColor: "text-emerald-600",
       desc: "Berita melewati filter",
-      trend: "+8%",
-      trendUp: true,
     },
     {
       title: "Prioritas Tinggi",
@@ -86,8 +80,6 @@ export default function Home() {
       lightColor: "bg-orange-50",
       textColor: "text-orange-600",
       desc: "Butuh perhatian segera",
-      trend: "-2",
-      trendUp: false,
     },
     {
       title: "Risiko Kritis",
@@ -97,8 +89,6 @@ export default function Home() {
       lightColor: "bg-red-50",
       textColor: "text-red-600",
       desc: "Segera tangani",
-      trend: "+1",
-      trendUp: false,
     },
   ];
 
@@ -128,7 +118,7 @@ export default function Home() {
           </div>
           <div className="flex items-center gap-1.5 px-3 py-1.5 bg-emerald-50 rounded-lg border border-emerald-200 text-xs text-emerald-700">
             <Clock className="w-3.5 h-3.5" />
-            <span>Scraping: 07:00, 12:00, 16:00</span>
+            <span>{articles.length} berita tersedia</span>
           </div>
         </div>
       </div>
@@ -146,22 +136,7 @@ export default function Home() {
                 <div className="space-y-3">
                   <p className="text-sm font-medium text-slate-500">{card.title}</p>
                   <p className="text-3xl font-bold text-slate-900">{card.value}</p>
-                  <div className="flex items-center gap-2">
-                    <span
-                      className={cn(
-                        "text-xs font-medium flex items-center gap-0.5",
-                        card.trendUp ? "text-emerald-600" : "text-red-500"
-                      )}
-                    >
-                      {card.trendUp ? (
-                        <TrendingUp className="w-3 h-3" />
-                      ) : (
-                        <TrendingDown className="w-3 h-3" />
-                      )}
-                      {card.trend}
-                    </span>
-                    <span className="text-xs text-slate-400">vs bulan lalu</span>
-                  </div>
+                  <p className="text-xs text-slate-500">{card.desc}</p>
                 </div>
                 <div className={cn("p-2.5 rounded-xl", card.lightColor)}>
                   <card.icon className={cn("w-5 h-5", card.textColor)} />

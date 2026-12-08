@@ -1,4 +1,4 @@
-export type Tone = "Positif" | "Netral" | "Negatif";
+export type Tone = "Positif" | "Netral" | "Negatif" | "Belum ditentukan";
 
 export type RiskLevel = "Rendah" | "Sedang" | "Tinggi" | "Kritis";
 
@@ -56,6 +56,8 @@ export interface NewsArticle {
   linkArtikel: string;
   linkPdfArsip: string;
   skorRelevansi: number;
+  alasanRelevansi?: string;
+  waktuTerbit?: string;
   statusRelevansi: RelevanceStatus;
   levelRisiko: RiskLevel;
   jenisIsu: string;
@@ -64,6 +66,9 @@ export interface NewsArticle {
   statusPenanganan: FollowUpStatus;
   pic: string;
   catatanVerifikator: string;
+  tenggatRespons?: string;
+  buktiTindakLanjut?: string;
+  riwayat?: { waktu: string; perubahan: string[] }[];
   validationStatus: ValidationStatus;
   createdAt: string;
   updatedAt: string;
