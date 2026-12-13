@@ -7,7 +7,7 @@ export type AiAnalysis = {
   tone: string; risk: string; relevance: string; reason: string; framing: string;
   holdingStatement: string; flags: string[]; phase: string; problem: string;
 };
-type Job = { jobId: string; state: string; error?: string; result?: { analysis: AiAnalysis; model: string; version: string; generatedAt: string } | null };
+type Job = { jobId: string; articleId: string; state: string; error?: string; result?: { analysis: AiAnalysis; model: string; version: string; generatedAt: string } | null };
 const input = "w-full rounded-md border border-slate-300 bg-white p-2 text-sm";
 export default function AiAnalysisPanel({ article, onApply }: { article: NewsArticle; onApply: (a: AiAnalysis) => void }) {
   const [token,setToken]=useState("");
@@ -29,7 +29,7 @@ export default function AiAnalysisPanel({ article, onApply }: { article: NewsArt
       if(!response.ok) throw Error("Backend tidak dapat diakses.");
       const data=await response.json();
       if(!data.ok||!data.data?.jobId) throw Error(data.error||"Backend AI belum tersedia.");
-      const next:Job=data.data; setJob(next);setLookup(next.jobId);
+      const next:Job=data.data; if(next.articleId!==article.id)throw Error("Job milik artikel lain."); setJob(next);setLookup(next.jobId);
       if(next.state==="failed")setError(next.error||"Analisis gagal.");
     } catch(e) {
       setError(e instanceof Error && e.name==="AbortError"?"Permintaan melewati batas waktu. Job mungkin masih diproses; periksa kembali.":e instanceof Error?e.message:"Gagal menghubungi AI.");
