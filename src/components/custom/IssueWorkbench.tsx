@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { useArticles } from "@/hooks/useArticles";
+import AiAnalysisPanel from "@/components/custom/AiAnalysisPanel";
 import { candidate, type Evidence, type Level } from "@/lib/issueAssessment";
 
 const levels = ["Belum diketahui", "Normal", "Potensial", "Berkembang", "Tereskalasi"] as const;
@@ -17,7 +18,7 @@ const signals = ["Dampak pada manusia atau layanan penting", "Persepsi ketidakad
 const fields = [
   ["substance","Substansi / peristiwa yang dipersoalkan"],
   ["affected","Pihak terdampak dan kebutuhan mereka"],
-  ["facts","Fakta terverifikasi dan sumber publik"],
+  ["facts","Fakta yang dilaporkan dan keterbatasan verifikasi"],
   ["complaints","Keluhan atau pengalaman yang dilaporkan"],
   ["opinions","Opini / persepsi yang berkembang"],
   ["claims","Dugaan yang masih perlu diperiksa"],
@@ -67,7 +68,7 @@ export default function IssueWorkbench() {
   return <section className="space-y-4 rounded-xl border border-slate-200 bg-white p-4 sm:p-6">
     <div>
       <h2 className="text-lg font-bold text-slate-900">Penilaian isu dan rencana respons</h2>
-      <p className="text-sm text-slate-600">Alat bantu penilaian sementara berdasarkan bukti, bukan penetapan status resmi. Gunakan hanya data publik yang sudah disamarkan. Isian bersifat sementara di tab ini, tidak dikirim ke AI, database atau server.</p>
+      <p className="text-sm text-slate-600">Alat bantu penilaian sementara berdasarkan bukti, bukan penetapan status resmi. Gunakan hanya data publik yang sudah disamarkan. Isian draf bersifat sementara. Hanya bahan yang Anda setujui di panel AI dikirim ke backend terproteksi.</p>
     </div>
     <label className="block text-sm font-medium">Pilih artikel rujukan
       <select className={inputClass} value={selected} onChange={e=>{if (window.confirm("Ganti artikel dan kosongkan isian sementara?")) clear(e.target.value);}}>
@@ -76,6 +77,7 @@ export default function IssueWorkbench() {
       </select>
     </label>
     {article && <p className="text-sm text-slate-600">Tone artikel: {article.tone} · Risiko existing: {article.levelRisiko}. Keduanya terpisah dari perkembangan isu.</p>}
+    {article && <AiAnalysisPanel key={article.id} article={article} onApply={a=>{setValues(a.fields);setFlags(a.flags);setPhase(a.phase);setProblem(a.problem);setRows(emptyEvidence());setReferral(false);setReview([false,false,false]);setFeedback("Draf AI diisi; periksa sumber dan klaim sebelum diajukan.");}}/>}
     <div className="grid gap-3 sm:grid-cols-2">
       <label className="text-sm font-medium">Jenis masalah<select className={inputClass} value={problem} onChange={e=>{setProblem(e.target.value);setReview([false,false,false]);}}>{["Belum ditentukan","Kejadian operasional","Isu perhatian publik","Ancaman strategis","Kesenjangan informasi","Masalah substantif"].map(x=><option key={x}>{x}</option>)}</select></label>
       <label className="text-sm font-medium">Fase pemberitaan<select className={inputClass} value={phase} onChange={e=>{setPhase(e.target.value);setReview([false,false,false]);}}>{["Belum ditentukan","Breaking news","Pencarian penyebab","Dampak dan solusi","Evaluasi"].map(x=><option key={x}>{x}</option>)}</select></label>
