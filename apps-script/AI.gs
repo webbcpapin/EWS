@@ -49,7 +49,7 @@ function aiFind_(sh,id) {
   return i<0?null:{row:i+2,values:rows[i]};
 }
 function aiPublicResult_(r) {
-  return {jobId:r[0],state:r[3],result:r[4]?JSON.parse(r[4]):null,updatedAt:String(r[6]),error:r[7]||""};
+  return {jobId:r[0],articleId:JSON.parse(r[1]),state:r[3],result:r[4]?JSON.parse(r[4]):null,updatedAt:String(r[6]),error:r[7]||""};
 }
 function aiEnqueue_(input,cfg) {
   return aiLocked_(()=>{
