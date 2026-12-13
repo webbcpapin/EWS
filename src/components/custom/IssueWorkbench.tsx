@@ -1,8 +1,8 @@
 import { useState } from "react";
 import { useArticles } from "@/hooks/useArticles";
+import { candidate, type Evidence, type Level } from "@/lib/issueAssessment";
 
 const levels = ["Belum diketahui", "Normal", "Potensial", "Berkembang", "Tereskalasi"] as const;
-type Level = typeof levels[number];
 const dimensions = [
   ["Sentimen", "Dominan positif/netral, negatif belum teramplifikasi", "Negatif mulai diperhatikan", "Negatif meningkat", "Negatif meningkat signifikan"],
   ["Media massa", "Pemberitaan berimbang", "Negatif maksimal 2 grup media", "Negatif lebih dari 2 grup media", "Pemberitaan negatif meningkat signifikan"],
@@ -10,17 +10,8 @@ const dimensions = [
   ["Pemangku kepentingan", "Belum memberi perhatian", "Pemangku kepentingan kunci mulai menanggapi", "Tekanan negatif dan awal gerakan sosial", "Tekanan dan diskusi meningkat"],
   ["Pimpinan", "Belum memberi perhatian", "Pimpinan Kemenkeu mulai memberi perhatian", "Dibahas pada rapat pimpinan unit terkait", "Pimpinan Kemenkeu menangani langsung"],
 ] as const;
-type Evidence = { level: Level; source: string };
 const emptyEvidence = (): Evidence[] => dimensions.map(() => ({level:"Belum diketahui", source:""}));
 
-function candidate(rows: Evidence[]): string {
-  const count = (level: Level) => rows.filter(r => r.level === level && r.source.trim()).length;
-  if (count("Tereskalasi") >= 2) return "Usulan Tereskalasi";
-  if (count("Berkembang") >= 3) return "Usulan Berkembang";
-  if (count("Potensial") >= 3) return "Usulan Potensial";
-  if (count("Normal") === 5) return "Usulan Normal";
-  return "Bukti belum cukup";
-}
 
 const signals = ["Dampak pada manusia atau layanan penting", "Persepsi ketidakadilan", "Dugaan pelanggaran integritas", "Kekosongan informasi", "Keluhan berulang", "Amplifikasi lintas kanal"];
 const fields = [
@@ -79,15 +70,15 @@ export default function IssueWorkbench() {
       <p className="text-sm text-slate-600">Alat bantu penilaian sementara berdasarkan bukti, bukan penetapan status resmi. Gunakan hanya data publik yang sudah disamarkan. Isian bersifat sementara di tab ini, tidak dikirim ke AI, database atau server.</p>
     </div>
     <label className="block text-sm font-medium">Pilih artikel rujukan
-      <select className={inputClass} value={selected} onChange={e=>{if (!selected || window.confirm("Ganti artikel dan kosongkan isian sementara?")) clear(e.target.value);}}>
+      <select className={inputClass} value={selected} onChange={e=>{if (window.confirm("Ganti artikel dan kosongkan isian sementara?")) clear(e.target.value);}}>
         <option value="">Tanpa artikel / isu baru</option>
         {articles.map(a=><option key={a.id} value={a.id}>{a.judulBerita} — {a.namaMedia}</option>)}
       </select>
     </label>
     {article && <p className="text-sm text-slate-600">Tone artikel: {article.tone} · Risiko existing: {article.levelRisiko}. Keduanya terpisah dari perkembangan isu.</p>}
     <div className="grid gap-3 sm:grid-cols-2">
-      <label className="text-sm font-medium">Jenis masalah<select className={inputClass} value={problem} onChange={e=>setProblem(e.target.value)}>{["Belum ditentukan","Kejadian operasional","Isu perhatian publik","Ancaman strategis","Kesenjangan informasi","Masalah substantif"].map(x=><option key={x}>{x}</option>)}</select></label>
-      <label className="text-sm font-medium">Fase pemberitaan<select className={inputClass} value={phase} onChange={e=>setPhase(e.target.value)}>{["Belum ditentukan","Breaking news","Pencarian penyebab","Dampak dan solusi","Evaluasi"].map(x=><option key={x}>{x}</option>)}</select></label>
+      <label className="text-sm font-medium">Jenis masalah<select className={inputClass} value={problem} onChange={e=>{setProblem(e.target.value);setReview([false,false,false]);}}>{["Belum ditentukan","Kejadian operasional","Isu perhatian publik","Ancaman strategis","Kesenjangan informasi","Masalah substantif"].map(x=><option key={x}>{x}</option>)}</select></label>
+      <label className="text-sm font-medium">Fase pemberitaan<select className={inputClass} value={phase} onChange={e=>{setPhase(e.target.value);setReview([false,false,false]);}}>{["Belum ditentukan","Breaking news","Pencarian penyebab","Dampak dan solusi","Evaluasi"].map(x=><option key={x}>{x}</option>)}</select></label>
     </div>
     <h3 className="font-semibold">Sinyal risiko substantif</h3>
     <div className="grid gap-2 sm:grid-cols-2">{signals.map(s=><label key={s} className="flex items-start gap-2 text-sm"><input type="checkbox" checked={flags.includes(s)} onChange={e=>setFlags(old=>e.target.checked?[...old,s]:old.filter(x=>x!==s))}/>{s}</label>)}</div>
@@ -103,7 +94,7 @@ export default function IssueWorkbench() {
     <label className="flex gap-2 text-sm"><input type="checkbox" checked={referral} onChange={e=>setReferral(e.target.checked)}/>Perlu koordinasi pusat untuk penilaian krisis (tidak menetapkan krisis otomatis)</label>
     <h3 className="font-semibold">Issue brief dan paket narasi</h3>
     <div className="grid gap-3 sm:grid-cols-2">{fields.map(([k,label])=><label key={k} className="text-sm font-medium">{label}<textarea rows={2} className={inputClass} value={values[k]||""} onChange={e=>{setValues(old=>({...old,[k]:e.target.value}));setReview([false,false,false]);}}/></label>)}</div>
-    <label className="block text-sm font-medium">Tenggat konfirmasi media (WIB)<input type="datetime-local" className={inputClass} value={deadline} onChange={e=>setDeadline(e.target.value)}/></label>
+    <label className="block text-sm font-medium">Tenggat konfirmasi media (WIB)<input type="datetime-local" className={inputClass} value={deadline} onChange={e=>{setDeadline(e.target.value);setReview([false,false,false]);}}/></label>
     <div className="rounded-lg border p-3 space-y-2 text-sm">
       <h3 className="font-semibold">Pemeriksaan sebelum pengajuan</h3>
       {checks.map((c,i)=><label key={c} className="flex gap-2"><input type="checkbox" checked={review[i]} onChange={e=>setReview(old=>old.map((v,j)=>i===j?e.target.checked:v))}/>{c}</label>)}
