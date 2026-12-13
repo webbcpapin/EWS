@@ -1,0 +1,21 @@
+name: Check EWS 4 AI
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: ['feat/ews-4-ai-analysis']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: node --experimental-strip-types --test tests/issueAssessment.test.mjs tests/aiBackend.test.mjs
+      - run: cp index.source.html index.html
+      - run: npm run build
