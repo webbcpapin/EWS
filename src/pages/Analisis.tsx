@@ -1,4 +1,5 @@
 import { useMemo } from "react";
+import IssueWorkbench from "@/components/custom/IssueWorkbench";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Progress } from "@/components/ui/progress";
 import { useArticles } from "@/hooks/useArticles";
@@ -48,7 +49,7 @@ export default function Analisis() {
     const negatif = articles.filter((a) => a.tone === "Negatif").length;
     const netral = articles.filter((a) => a.tone === "Netral").length;
 
-    const avgRelevansi = articles.reduce((s, a) => s + a.skorRelevansi, 0) / total;
+    const avgRelevansi = total ? articles.reduce((s, a) => s + a.skorRelevansi, 0) / total : 0;
 
     return { byKategori, byMedia, toneTrend, total, positif, negatif, netral, avgRelevansi };
   }, [articles]);
@@ -67,6 +68,8 @@ export default function Analisis() {
         <h1 className="text-2xl font-bold text-slate-900">Analisis Berita</h1>
         <p className="text-sm text-slate-500 mt-0.5">Analisis mendalam data berita media massa</p>
       </div>
+
+      <IssueWorkbench />
 
       {/* Summary Cards */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">

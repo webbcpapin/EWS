@@ -1,0 +1,25 @@
+name: Check issue assessment
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'src/**'
+      - 'tests/issueAssessment.test.mjs'
+      - '.github/workflows/check-issue-assessment.yml'
+  push:
+    branches: ['feat/issue-assessment-workbench']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: node --experimental-strip-types --test tests/issueAssessment.test.mjs
+      - run: cp index.source.html index.html
+      - run: npm run build
