@@ -114,9 +114,12 @@ function doGet(e) {
 
 function doPost(e) {
   try {
-    requireWriteToken(e);
     const body = parseBody(e);
     const action = String(body.action || "appendArticle");
+    if (["aiEnqueue", "aiAnalyze", "aiGet"].includes(action)) {
+      return jsonResponse({ ok: true, data: aiHandle_(body) });
+    }
+    requireWriteToken(e);
 
     if (action === "appendArticle") {
       const article = appendArticle(body.article || body);
