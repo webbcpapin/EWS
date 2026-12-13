@@ -1,0 +1,12 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { candidate } from "../src/lib/issueAssessment.ts";
+const row=(level,source="Sumber publik")=>({level,source});
+const unknown=row("Belum diketahui","");
+test("unknown is not normal",()=>assert.equal(candidate(Array(5).fill(unknown)),"Bukti belum cukup"));
+test("normal needs five evidenced indicators",()=>{assert.equal(candidate(Array(5).fill(row("Normal"))),"Usulan Normal");assert.equal(candidate([...Array(4).fill(row("Normal")),unknown]),"Bukti belum cukup");});
+test("potential needs three matching indicators",()=>assert.equal(candidate([...Array(3).fill(row("Potensial")),unknown,unknown]),"Usulan Potensial"));
+test("developing needs three matching indicators",()=>assert.equal(candidate([...Array(3).fill(row("Berkembang")),unknown,unknown]),"Usulan Berkembang"));
+test("escalated takes priority",()=>assert.equal(candidate([...Array(2).fill(row("Tereskalasi")),...Array(3).fill(row("Berkembang"))]),"Usulan Tereskalasi"));
+test("unsupported claims are not counted",()=>assert.equal(candidate([row("Tereskalasi",""),row("Tereskalasi"," "),unknown,unknown,unknown]),"Bukti belum cukup"));
+test("mixed lower criteria do not add up",()=>assert.equal(candidate([row("Potensial"),row("Berkembang"),row("Normal"),unknown,unknown]),"Bukti belum cukup"));
