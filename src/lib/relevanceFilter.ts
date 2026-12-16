@@ -1,4 +1,5 @@
-import type { RelevanceResult, RelevanceStatus, ScoringRule } from "@/types/news";
+import type { RelevanceResult, ScoringRule, RiskLevel } from "@/types/news";
+import { decideRelevance } from "./relevanceDecision";
 
 // ============ SCORING RULES ============
 export const scoringRules: ScoringRule[] = [
@@ -254,82 +255,26 @@ export function getMediaPriority(mediaName: string): number {
 
 // ============ RELEVANCE CALCULATION ============
 export function calculateRelevance(title: string, content: string = ""): RelevanceResult {
+  const decision = decideRelevance(title, content);
   const text = `${title} ${content}`.toLowerCase();
-  let score = 0;
-  const matchedRules: string[] = [];
-  const locationMatches: string[] = [];
-  const issueMatches: string[] = [];
-  const sensitiveMatches: string[] = [];
-
-  // Apply scoring rules
-  for (const rule of scoringRules) {
-    const matches = rule.keywords.filter((kw) => text.includes(kw.toLowerCase()));
-    if (matches.length > 0) {
-      score += rule.score;
-      matchedRules.push(rule.name);
-
-      // Track specific matches
-      if (rule.category === "location") {
-        locationMatches.push(...matches);
-      }
-      if (rule.category === "issue") {
-        issueMatches.push(...matches);
-      }
-      if (rule.category === "sensitive") {
-        sensitiveMatches.push(...matches);
-      }
-    }
-  }
-
-  // Media priority bonus
-  const mediaScore = getMediaPriority(text) > 0 ? 10 : 0;
-  score += mediaScore;
-  if (mediaScore > 0) matchedRules.push("Media Prioritas (+10)");
-
-  // Deduplicate matches
-  const uniqueLocations = [...new Set(locationMatches)];
-  const uniqueIssues = [...new Set(issueMatches)];
-  const uniqueSensitive = [...new Set(sensitiveMatches)];
-
-  // Clamp score to 0-100
-  score = Math.max(0, Math.min(100, score));
-
-  // Determine status
-  let status: RelevanceStatus;
-  if (score >= 80) status = "Prioritas Tinggi";
-  else if (score >= 60) status = "Relevan";
-  else if (score >= 40) status = "Perlu Review";
-  else status = "Tidak Relevan";
-
+  const matches = (category: ScoringRule["category"]) =>
+    scoringRules.filter((rule) => rule.category === category)
+      .flatMap((rule) => rule.keywords.filter((keyword) => text.includes(keyword)));
   return {
-    score,
-    status,
-    matchedRules,
-    locationMatches: uniqueLocations,
-    issueMatches: uniqueIssues,
-    sensitiveMatches: uniqueSensitive,
+    score: decision.score,
+    status: decision.score >= 80 ? "Prioritas Tinggi" : decision.score ? "Relevan" : "Tidak Relevan",
+    matchedRules: [decision.reason],
+    locationMatches: decision.place ? [decision.place] : [],
+    issueMatches: matches("issue"),
+    sensitiveMatches: matches("sensitive"),
   };
 }
 
-export function getRiskLevel(tone: string, relevanceScore: number, sensitiveMatches: string[]): string {
-  const toneLower = tone.toLowerCase();
-  const hasSensitive = sensitiveMatches.length > 0;
-
-  // Kritis: Negatif + oknum/demo/intimidasi/pungli/viral
-  if (toneLower === "negatif" && hasSensitive) return "Kritis";
-
-  // Tinggi: Negatif + menyebut Bea Cukai Pangkalpinang
-  if (toneLower === "negatif" && relevanceScore >= 50) return "Tinggi";
-
-  // Sedang: Netral + rokok ilegal or relevance medium
-  if (toneLower === "netral" && (relevanceScore >= 40 || hasSensitive)) return "Sedang";
-
-  // Rendah: Positif + relevansi tinggi
-  if (toneLower === "positif") return "Rendah";
-
-  if (toneLower === "negatif") return "Tinggi";
-
-  return "Sedang";
+export function getRiskLevel(_tone: string, relevanceScore: number, _sensitiveMatches: string[], text = ""): RiskLevel {
+  if (!relevanceScore) return "Rendah";
+  if (/\b(?:dugaan pungli|dugaan suap|penyalahgunaan wewenang|ancaman keselamatan|kebocoran data|penghentian layanan)\b/i.test(text)) return "Tinggi";
+  if (/\b(?:rokok (?:ilegal|illegal)|penyelundupan|barang bukti|penindakan)\b/i.test(text)) return "Sedang";
+  return "Rendah";
 }
 
 // ============ DETERMINE CATEGORY ============

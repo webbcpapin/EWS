@@ -13,8 +13,10 @@ import {
   Activity,
   FileText,
   Bell,
+  Archive,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { useArticles } from "@/hooks/useArticles";
 
 const menuItems = [
   {
@@ -37,6 +39,7 @@ const menuItems = [
     icon: BarChart3,
     path: "/analisis",
   },
+  { label: "Arsip Media", icon: Archive, path: "/arsip-media" },
   {
     label: "Alert & Risiko",
     icon: ShieldAlert,
@@ -65,6 +68,10 @@ const menuItems = [
 ];
 
 export default function Sidebar() {
+  const { articles } = useArticles();
+  const activeAlerts = articles.filter((article) => ["Tinggi", "Kritis"].includes(article.levelRisiko)
+    && !["Selesai", "Duplikat", "Tidak Relevan"].includes(article.validationStatus)
+    && article.statusPenanganan !== "Selesai").length;
   const location = useLocation();
   const [isOpen, setIsOpen] = useState(false);
   const [expandedMenu, setExpandedMenu] = useState<string | null>("Berita");
@@ -103,8 +110,8 @@ export default function Sidebar() {
             Alert Aktif
           </span>
         </div>
-        <p className="text-lg font-bold text-sidebar-foreground">3</p>
-        <p className="text-[10px] text-sidebar-foreground/60">Berita risiko kritis</p>
+        <p className="text-lg font-bold text-sidebar-foreground">{activeAlerts}</p>
+        <p className="text-[10px] text-sidebar-foreground/60">Risiko tinggi dan kritis terbuka</p>
       </div>
 
       {/* Navigation */}
@@ -170,7 +177,7 @@ export default function Sidebar() {
                   <span>{item.label}</span>
                   {item.label === "Alert & Risiko" && (
                     <span className="ml-auto flex items-center justify-center w-5 h-5 text-[10px] font-bold bg-red-500 text-white rounded-full">
-                      3
+                      {activeAlerts}
                     </span>
                   )}
                 </Link>

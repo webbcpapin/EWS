@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { useNavigate, useParams } from "react-router";
 
 import {
@@ -84,7 +84,7 @@ export default function Berita() {
   const [currentPage, setCurrentPage] = useState(1);
   const [sortField, setSortField] = useState<keyof NewsArticle>("tanggalTerbit");
   const [sortDesc, setSortDesc] = useState(true);
-  const [detailArticle, setDetailArticle] = useState<NewsArticle | null>(null);
+  const detailArticle = articleId ? articles.find((article) => article.id === articleId) : undefined;
 
   // Filters
   const [filters, setFilters] = useState({
@@ -92,6 +92,8 @@ export default function Berita() {
     tone: "Semua",
     riskLevel: "Semua",
     validationStatus: "Semua",
+    statusPenanganan: "Semua",
+    media: "Semua",
     sumber: "Semua",
     statusRelevansi: "Semua",
     tahun: "Semua",
@@ -126,6 +128,8 @@ export default function Berita() {
       data = data.filter((a) => a.statusRelevansi === "Perlu Review");
     if (filters.validationStatus !== "Semua")
       data = data.filter((a) => a.validationStatus === filters.validationStatus);
+    if (filters.statusPenanganan !== "Semua") data = data.filter((a) => a.statusPenanganan === filters.statusPenanganan);
+    if (filters.media !== "Semua") data = data.filter((a) => a.namaMedia === filters.media);
     if (filters.sumber !== "Semua") data = data.filter((a) => a.sumberKonten === filters.sumber);
     if (filters.statusRelevansi !== "Semua")
       data = data.filter((a) => a.statusRelevansi === filters.statusRelevansi);
@@ -163,25 +167,29 @@ export default function Berita() {
   };
 
   const openArticle = (article: NewsArticle) => {
-    setDetailArticle(article);
-    navigate(`/berita/${article.id}`);
+    navigate(`/berita/${encodeURIComponent(article.id)}`);
   };
 
   const closeDetail = () => {
-    setDetailArticle(null);
-    if (articleId) navigate("/berita");
+    if (articleId) navigate("/berita", { replace: true });
   };
 
   const handleValidation = (article: NewsArticle, status: ValidationStatus) => {
-    updateArticle(article.id, { validationStatus: status });
-    setDetailArticle({ ...article, validationStatus: status });
-    toast.success(`Berita ditandai sebagai "${status}"`);
+    try {
+      updateArticle(article.id, { validationStatus: status });
+      toast.success(`Validasi lokal: "${status}"`);
+    } catch {
+      toast.error("Validasi tidak dapat disimpan di browser");
+    }
   };
 
   const handleFollowUp = (article: NewsArticle, status: FollowUpStatus) => {
-    updateArticle(article.id, { statusPenanganan: status });
-    setDetailArticle({ ...article, statusPenanganan: status });
-    toast.success(`Status tindak lanjut diperbarui: "${status}"`);
+    try {
+      updateArticle(article.id, { statusPenanganan: status });
+      toast.success(`Tindak lanjut lokal: "${status}"`);
+    } catch {
+      toast.error("Tindak lanjut tidak dapat disimpan di browser");
+    }
   };
 
   const copyLink = async (link: string) => {
@@ -247,14 +255,9 @@ export default function Berita() {
     }
   };
 
-  useEffect(() => {
-    if (!articleId) return;
-    const article = articles.find((item) => item.id === articleId);
-    if (article) setDetailArticle(article);
-  }, [articleId, articles]);
-
   const kategoriList = [...new Set(articles.map((a) => a.kategoriBerita))];
-  const tahunList = [...new Set(articles.map((a) => a.tahun))].sort().reverse();
+  const tahunList = [...new Set(articles.map((a) => a.tahun).filter(Boolean))].sort().reverse();
+  const mediaList = [...new Set(articles.map((a) => a.namaMedia).filter(Boolean))].sort();
   const bulanList = [...new Set(articles.map((a) => a.bulan).filter(Boolean))];
 
   return (
@@ -277,7 +280,7 @@ export default function Berita() {
         <div className="flex items-center gap-2">
           <Button variant="outline" size="sm" className="text-xs h-8" onClick={() => void refresh()} disabled={loading}>
             <RefreshCw className={cn("w-3.5 h-3.5 mr-1.5", loading && "animate-spin")} />
-            {loading ? "Memuat..." : "Scraping Ulang"}
+            {loading ? "Memuat..." : "Muat Ulang Data"}
           </Button>
           <Button size="sm" className="text-xs h-8 bg-[#1e3a5f] hover:bg-[#152a45]">
             <FileText className="w-3.5 h-3.5 mr-1.5" />
@@ -405,6 +408,7 @@ export default function Berita() {
                   <SelectItem value="Semua">Semua Tone</SelectItem>
                   <SelectItem value="Positif">Positif</SelectItem>
                   <SelectItem value="Netral">Netral</SelectItem>
+                  <SelectItem value="Belum ditentukan">Belum ditentukan</SelectItem>
                   <SelectItem value="Negatif">Negatif</SelectItem>
                 </SelectContent>
               </Select>
@@ -494,6 +498,20 @@ export default function Berita() {
                 className="text-xs h-8"
                 aria-label="Tanggal akhir"
               />
+              <Select value={filters.media} onValueChange={(media) => { setFilters((f) => ({ ...f, media })); setCurrentPage(1); }}>
+                <SelectTrigger aria-label="Media" className="text-xs h-8"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="Semua">Semua Media</SelectItem>
+                  {mediaList.map((media) => <SelectItem key={media} value={media}>{media}</SelectItem>)}
+                </SelectContent>
+              </Select>
+              <Select value={filters.statusPenanganan} onValueChange={(statusPenanganan) => { setFilters((f) => ({ ...f, statusPenanganan })); setCurrentPage(1); }}>
+                <SelectTrigger aria-label="Status penanganan" className="text-xs h-8"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="Semua">Semua Status Penanganan</SelectItem>
+                  {FOLLOWUP_OPTIONS.map((status) => <SelectItem key={status} value={status}>{status}</SelectItem>)}
+                </SelectContent>
+              </Select>
             </div>
           )}
         </CardContent>
@@ -705,7 +723,7 @@ export default function Berita() {
                       <Badge variant="outline" className="text-[10px] h-5">{detailArticle.namaMedia}</Badge>
                       <Badge variant="outline" className="text-[10px] h-5">{detailArticle.namaWartawan}</Badge>
                       <span className="text-[11px] text-slate-400">
-                        {formatDateId(detailArticle.tanggalTerbit, { day: "numeric", month: "long", year: "numeric" })}
+                        {detailArticle.tanggalTerbit ? formatDateId(detailArticle.waktuTerbit || detailArticle.tanggalTerbit, { day: "numeric", month: "long", year: "numeric", ...(detailArticle.waktuTerbit ? { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Jakarta" } : {}) }) : "Tanggal terbit tidak tersedia"}
                       </span>
                     </div>
                   </div>
@@ -827,6 +845,42 @@ export default function Berita() {
                 )}
 
                 {/* Actions */}
+                {detailArticle.alasanRelevansi && <p className="text-xs text-slate-600">{detailArticle.alasanRelevansi}</p>}
+                <form key={detailArticle.id} className="space-y-3 border-t pt-3" onSubmit={(event) => {
+                  event.preventDefault();
+                  const data = new FormData(event.currentTarget);
+                  try {
+                    updateArticle(detailArticle.id, {
+                      pic: String(data.get("pic") || "").trim(),
+                      tenggatRespons: String(data.get("tenggat") || ""),
+                      catatanVerifikator: String(data.get("catatan") || "").trim(),
+                      buktiTindakLanjut: String(data.get("bukti") || "").trim(),
+                      tone: data.get("tone") as NewsArticle["tone"],
+                    });
+                    toast.success("Penanganan disimpan di browser ini");
+                  } catch {
+                    toast.error("Penyimpanan browser tidak tersedia atau penuh");
+                  }
+                }}>
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <label className="text-xs">PIC<Input name="pic" defaultValue={detailArticle.pic} maxLength={120} /></label>
+                    <label className="text-xs">Tenggat respons<Input name="tenggat" type="date" defaultValue={detailArticle.tenggatRespons} /></label>
+                  </div>
+                  <label className="block text-xs">Catatan verifikasi<Textarea name="catatan" defaultValue={detailArticle.catatanVerifikator} maxLength={2000} /></label>
+                  <label className="block text-xs">Bukti tindak lanjut<Input name="bukti" defaultValue={detailArticle.buktiTindakLanjut} maxLength={1000} /></label>
+                  <label className="block text-xs">Tone
+                    <select name="tone" defaultValue={detailArticle.tone} className="ml-2 rounded border p-1">
+                      {["Positif", "Netral", "Negatif", "Belum ditentukan"].map((tone) => <option key={tone}>{tone}</option>)}
+                    </select>
+                  </label>
+                  <Button type="submit" size="sm">Simpan Penanganan Lokal</Button>
+                </form>
+                {!!detailArticle.riwayat?.length && <details className="text-xs text-slate-600">
+                  <summary>Riwayat perubahan lokal</summary>
+                  <ul className="mt-2 space-y-1">
+                    {[...detailArticle.riwayat].reverse().map((entry, index) => <li key={index}>{new Date(entry.waktu).toLocaleString("id-ID")} · {entry.perubahan.join(", ")}</li>)}
+                  </ul>
+                </details>}
                 <DialogFooter className="flex-col sm:flex-row gap-2 pt-2">
                   <div className="flex items-center gap-2 flex-wrap">
                     <span className="text-xs text-slate-500 mr-1">Validasi:</span>

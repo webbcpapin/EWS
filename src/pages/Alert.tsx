@@ -24,7 +24,7 @@ import { useArticles } from "@/hooks/useArticles";
 import { cn, formatDateId, getDateTime } from "@/lib/utils";
 
 export default function Alert() {
-  const { articles } = useArticles();
+  const { articles, updateArticle } = useArticles();
   const navigate = useNavigate();
   const [riskFilter, setRiskFilter] = useState("Semua");
   const [sortField, setSortField] = useState<"skorRelevansi" | "tanggalTerbit">("skorRelevansi");
@@ -32,7 +32,7 @@ export default function Alert() {
 
   const alertArticles = useMemo(() => {
     let data = articles.filter(
-      (a) => a.levelRisiko === "Kritis" || a.levelRisiko === "Tinggi" || a.skorRelevansi >= 60
+      (a) => a.levelRisiko === "Kritis" || a.levelRisiko === "Tinggi" || a.levelRisiko === "Sedang"
     );
 
     if (riskFilter !== "Semua") {
@@ -270,7 +270,7 @@ export default function Alert() {
                         className="h-7 w-7 p-0 text-emerald-600"
                         onClick={(e) => {
                           e.stopPropagation();
-                          article.validationStatus = "Valid";
+                          updateArticle(article.id, { validationStatus: "Valid" });
                         }}
                       >
                         <CheckCircle className="w-3.5 h-3.5" />

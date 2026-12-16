@@ -117,3 +117,12 @@
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 3;
 }
+@media print {
+  body:has([data-print-report]) aside,
+  body:has([data-print-report]) [data-sonner-toaster] {
+    display: none !important;
+  }
+  [data-print-report] {
+    color: #111;
+  }
+}

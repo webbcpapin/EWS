@@ -17,8 +17,16 @@ import { cn } from "@/lib/utils";
 type ReportType = "harian" | "mingguan" | "bulanan" | "khusus";
 
 export default function Laporan() {
-  const { articles } = useArticles();
+  const { articles: allArticles } = useArticles();
   const [selectedReport, setSelectedReport] = useState<ReportType>("bulanan");
+  const today = new Date().toLocaleDateString("sv-SE", { timeZone: "Asia/Jakarta" });
+  const start = new Date(today + "T00:00:00Z");
+  if (selectedReport === "mingguan") start.setUTCDate(start.getUTCDate() - 6);
+  const from = selectedReport === "bulanan" ? today.slice(0, 7) + "-01" : start.toISOString().slice(0, 10);
+  const period = selectedReport === "khusus" ? "Semua tanggal, risiko tinggi dan kritis" : `${from} s.d. ${today}`;
+  const articles = useMemo(() => allArticles.filter((article) => selectedReport === "khusus"
+    ? ["Tinggi", "Kritis"].includes(article.levelRisiko)
+    : article.tanggalTerbit >= from && article.tanggalTerbit <= today), [allArticles, selectedReport, from, today]);
 
   const stats = useMemo(() => {
     const total = articles.length;
@@ -27,7 +35,7 @@ export default function Laporan() {
     const netral = articles.filter((a) => a.tone === "Netral").length;
     const kritis = articles.filter((a) => a.levelRisiko === "Kritis").length;
     const selesai = articles.filter((a) => a.validationStatus === "Selesai").length;
-    const avgRelevansi = articles.reduce((s, a) => s + a.skorRelevansi, 0) / total;
+    const avgRelevansi = total ? articles.reduce((s, a) => s + a.skorRelevansi, 0) / total : 0;
 
     const byKategori: Record<string, number> = {};
     const byMedia: Record<string, number> = {};
@@ -45,10 +53,10 @@ export default function Laporan() {
       .slice(0, 5),
     [articles]
   );
+  const recommendations = [...new Set(topIssues.map((article) => article.rekomendasiTindakLanjut).filter(Boolean))];
 
   const generateReport = (type: ReportType) => {
     setSelectedReport(type);
-    toast.success("Laporan " + type + " berhasil digenerate");
   };
 
   const exportCSV = () => {
@@ -59,30 +67,30 @@ export default function Laporan() {
     ].join(",");
 
     const rows = articles.map((a) => {
-      const judul = '"' + a.judulBerita.replace(/"/g, '""') + '"';
       return [
-        a.id, a.tanggalTerbit, a.namaMedia, a.namaWartawan, judul,
+        a.id, a.tanggalTerbit, a.namaMedia, a.namaWartawan, a.judulBerita,
         a.kategoriBerita, a.tone, a.skorRelevansi, a.statusRelevansi,
         a.levelRisiko, a.jenisIsu, a.wilayahTerkait, a.validationStatus,
         a.statusPenanganan, a.linkArtikel,
-      ].join(",");
+      ].map((value) => {
+        const cell = String(value);
+        return '"' + (/^\s*[=+@-]/.test(cell) ? "'" : "") + cell.replace(/"/g, '""') + '"';
+      }).join(",");
     });
 
     const csv = [headers, ...rows].join("\n");
-    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+    const blob = new Blob(["\uFEFF", csv], { type: "text/csv;charset=utf-8;" });
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.href = url;
     link.download = "laporan-ews-bea-cukai-" + new Date().toISOString().split("T")[0] + ".csv";
     link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
     toast.success("File CSV berhasil diunduh");
   };
 
   const exportPDF = () => {
-    toast.success("Laporan PDF sedang diproses...");
-    setTimeout(() => {
-      toast.success("Laporan PDF berhasil diunduh");
-    }, 1500);
+    window.print();
   };
 
   const positifPct = stats.total > 0 ? ((stats.positif / stats.total) * 100).toFixed(0) : "0";
@@ -90,8 +98,8 @@ export default function Laporan() {
   const negatifPct = stats.total > 0 ? ((stats.negatif / stats.total) * 100).toFixed(0) : "0";
 
   return (
-    <div className="space-y-5">
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+    <div className="space-y-5" data-print-report>
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 print:hidden">
         <div>
           <h1 className="text-2xl font-bold text-slate-900">Laporan</h1>
           <p className="text-sm text-slate-500 mt-0.5">Generate dan unduh laporan analisis media</p>
@@ -103,13 +111,13 @@ export default function Laporan() {
           </Button>
           <Button size="sm" className="text-xs h-8 bg-[#1e3a5f] hover:bg-[#152a45]" onClick={exportPDF}>
             <FileText className="w-3.5 h-3.5 mr-1.5" />
-            Export PDF
+            Cetak / Simpan PDF
           </Button>
         </div>
       </div>
 
       {/* Report Type Selector */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 print:hidden">
         {(["harian", "mingguan", "bulanan", "khusus"] as ReportType[]).map((type) => (
           <button
             key={type}
@@ -149,7 +157,7 @@ export default function Laporan() {
                 Laporan {selectedReport.charAt(0).toUpperCase() + selectedReport.slice(1)}
               </CardTitle>
               <p className="text-xs text-slate-400 mt-0.5">
-                Periode: {new Date().toLocaleDateString("id-ID", { month: "long", year: "numeric" })}
+                Periode: {period}
               </p>
             </div>
             <Badge variant="outline" className="text-[10px] h-6">
@@ -166,7 +174,7 @@ export default function Laporan() {
             </h2>
             <p className="text-sm text-slate-500 mt-1">Analisis Berita Media Massa</p>
             <p className="text-xs text-slate-400">
-              Periode: {new Date().toLocaleDateString("id-ID", { day: "numeric", month: "long", year: "numeric" })}
+              Periode: {period}
             </p>
           </div>
 
@@ -275,24 +283,11 @@ export default function Laporan() {
           {/* Rekomendasi */}
           <div className="p-4 rounded-lg bg-blue-50 border border-blue-100">
             <h3 className="text-sm font-bold text-blue-800 mb-2 uppercase tracking-wider">Rekomendasi</h3>
-            <ul className="space-y-1.5">
-              <li className="text-xs text-blue-700 flex items-start gap-2">
-                <CheckCircle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
-                Intensifikan monitoring berita negatif terkait rokok ilegal
-              </li>
-              <li className="text-xs text-blue-700 flex items-start gap-2">
-                <CheckCircle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
-                Segera tindak lanjuti isu kritis terkait intimidasi wartawan
-              </li>
-              <li className="text-xs text-blue-700 flex items-start gap-2">
-                <CheckCircle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
-                Perkuat sinergi dengan instansi terkait untuk penindakan
-              </li>
-              <li className="text-xs text-blue-700 flex items-start gap-2">
-                <CheckCircle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
-                Optimalkan publikasi positif kegiatan kantor
-              </li>
-            </ul>
+            {recommendations.length ? <ul className="space-y-1.5">
+              {recommendations.map((recommendation) => <li key={recommendation} className="text-xs text-blue-700 flex items-start gap-2">
+                <CheckCircle className="w-3.5 h-3.5 shrink-0 mt-0.5" />{recommendation}
+              </li>)}
+            </ul> : <p className="text-xs text-blue-700">Belum ada rekomendasi isu prioritas untuk periode ini.</p>}
           </div>
 
           {/* Footer */}
